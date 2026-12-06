@@ -182,3 +182,27 @@ test("evolution tracks individuals: losers removed, clones placed next to their 
     assert.deepEqual(counts, Object.fromEntries(e.population.map((p) => [p.archetype, p.count])));
   }
 });
+
+test("imported archetypes are sanitized", async () => {
+  const { normalizeArchetype } = await import("../engine/players.js");
+  const evil = normalizeArchetype({
+    id: "x", system: "s".repeat(20000), name: "n".repeat(500),
+    color: "red;background-image:url(https://evil.example/p)",
+    provider: "mock", mockStrategy: "constructor", api: "<img>", selection: "__proto__",
+    model: 'a"><script>', temperature: "9", historyWindow: -5, extra: "dropped",
+  });
+  assert.equal(evil.color, "#9b59b6");
+  assert.equal(evil.mockStrategy, "tft");
+  assert.equal(evil.api, "decisions");
+  assert.equal(evil.selection, "argmax");
+  assert.equal(evil.model, "");
+  assert.equal(evil.temperature, 2);
+  assert.equal(evil.historyWindow, 0);
+  assert.equal(evil.system.length, 8000);
+  assert.equal(evil.name.length, 60);
+  assert.ok(!("extra" in evil));
+  for (const id of ["constructor", "tft", "__proto__", "a b", "../x"]) assert.throws(() => normalizeArchetype({ id, system: "x" }));
+  // a sanitized mock archetype still plays
+  const r = await playMatch(makePlayer(evil), makePlayer(ARCH.all_d), makeRules(), rngFrom(1));
+  assert.equal(r.rounds.length, 10);
+});

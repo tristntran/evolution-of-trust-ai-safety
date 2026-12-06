@@ -30,13 +30,46 @@ export function builtinArchetypes() {
   }));
 }
 
+const has = (obj, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(obj, k);
+const oneOf = (v, allowed, d) => (allowed.includes(v) ? v : d);
+const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+const str = (v, max, d = "") => (typeof v === "string" ? v.slice(0, max) : d);
+export const MAX_PROMPT_CHARS = 8000;
+
+// Archetypes can come from files other people share, so every field is
+// checked: unknown values fall back to defaults instead of reaching the page.
 export function normalizeArchetype(a) {
-  if (a.kind === "builtin") return a;
-  const out = { ...PROMPT_DEFAULTS, ...a, kind: "prompt" };
-  if (out.provider === "puter") out.api = "chat"; // Puter has no Decisions API
-  if (out.provider === "mock") out.api = a.api || "decisions";
-  if (!/^[a-z0-9_-]+$/i.test(out.id || "")) throw new Error(`Archetype id "${out.id}" must be letters, digits, _ or -`);
-  if (BUILTINS[out.id]) throw new Error(`"${out.id}" is reserved for a built-in strategy`);
+  if (!a || typeof a !== "object") throw new Error("Archetype must be an object");
+  if (a.kind === "builtin") {
+    if (!has(BUILTINS, a.builtin)) throw new Error(`Unknown built-in "${a.builtin}"`);
+    return builtinArchetypes().find((b) => b.id === a.builtin);
+  }
+  const id = str(a.id, 64);
+  if (!/^[a-z0-9_-]+$/i.test(id)) throw new Error(`Archetype id "${id}" must be letters, digits, _ or -`);
+  if (has(BUILTINS, id)) throw new Error(`"${id}" is reserved for a built-in strategy`);
+  if (["__proto__", "constructor", "prototype"].includes(id) || id in Object.prototype) throw new Error(`"${id}" is a reserved name`);
+  const provider = oneOf(a.provider, ["openrouter", "puter", "mock"], PROMPT_DEFAULTS.provider);
+  let api = oneOf(a.api, ["decisions", "chat"], PROMPT_DEFAULTS.api);
+  if (provider === "puter") api = "chat"; // Puter has no Decisions API
+  const out = {
+    id,
+    name: str(a.name, 60) || id,
+    kind: "prompt",
+    color: /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : PROMPT_DEFAULTS.color,
+    description: str(a.description, 300),
+    api,
+    selection: oneOf(a.selection, ["argmax", "sample"], "argmax"),
+    provider,
+    model: /^[\w.:/~@-]{0,100}$/.test(a.model ?? "") ? a.model ?? "" : "",
+    temperature: num(a.temperature, 0, 2, 0),
+    maxTokens: Math.round(num(a.maxTokens, 16, 2000, PROMPT_DEFAULTS.maxTokens)),
+    historyWindow: Math.round(num(a.historyWindow, 0, 1000, 0)),
+    includeRules: a.includeRules !== false,
+    system: str(a.system, MAX_PROMPT_CHARS),
+  };
+  if (provider === "mock") out.mockStrategy = has(BUILTINS, a.mockStrategy) ? a.mockStrategy : "tft";
+  if (typeof a.rulesTemplate === "string") out.rulesTemplate = a.rulesTemplate.slice(0, MAX_PROMPT_CHARS);
+  if (typeof a.cache === "boolean") out.cache = a.cache;
   return out;
 }
 
@@ -53,7 +86,7 @@ export function createPlayerFactory({ llm, defaultModel = "", onDecision } = {})
 
     // Mock provider: runs a built-in strategy but goes through the full prompt
     // path, so you can test plumbing and UI without spending anything.
-    let mockBrain = arch.provider === "mock" ? BUILTINS[arch.mockStrategy || "tft"].create() : null;
+    let mockBrain = arch.provider === "mock" ? BUILTINS[has(BUILTINS, arch.mockStrategy) ? arch.mockStrategy : "tft"].create() : null;
 
     return {
       async decide(view, rng) {
@@ -83,7 +116,7 @@ export function createPlayerFactory({ llm, defaultModel = "", onDecision } = {})
         }
         if (mockBrain) {
           const move = mockBrain.play(rng);
-          const d = { move, reason: `(mock: behaving like ${BUILTINS[arch.mockStrategy || "tft"].name})` };
+          const d = { move, reason: `(mock: behaving like ${BUILTINS[has(BUILTINS, arch.mockStrategy) ? arch.mockStrategy : "tft"].name})` };
           onDecision?.({ arch, view, system, user, ...d });
           return d;
         }

@@ -153,7 +153,7 @@ export async function playTournament(entrants, rules, { makePlayer, onMatch, kee
 // copied. Clones are inserted next to their parent, as in js/sims/Tournament.js.
 // onGeneration may return a promise; evolve waits for it (so a UI can animate
 // each step before the next generation starts).
-export async function evolve(population, archetypes, rules, { generations = 10, makePlayer, onGeneration, onMatch, shouldStop } = {}) {
+export async function evolve(population, archetypes, rules, { generations = 10, makePlayer, onGeneration, onMatch, shouldStop, beforeGeneration } = {}) {
   const order = population.filter((p) => p.count > 0).map((p) => p.archetype);
   let serial = 0;
   let ring = [];
@@ -170,6 +170,8 @@ export async function evolve(population, archetypes, rules, { generations = 10, 
   await onGeneration?.({ generation: 0, population: pop.map((p) => ({ ...p })), leaderboard: null, ring: ring.map((a) => ({ ...a })) });
 
   for (let g = 1; g <= generations; g++) {
+    if (shouldStop?.()) break;
+    await beforeGeneration?.(g); // lets a UI pause/step before each tournament
     if (shouldStop?.()) break;
     const entrants = ring.map((a) => ({ agentId: a.uid, archetype: archetypes[a.archetype] }));
 

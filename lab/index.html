@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Limits where this page can load code from and send data to: only itself, OpenRouter, and Puter. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://js.puter.com; connect-src 'self' https://openrouter.ai https://*.puter.com wss://*.puter.com https://puter.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-src https://*.puter.com https://puter.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Evolution of Trust: AI Lab</title>
 <link rel="icon" href="../favicon.png">
 <style>
@@ -81,20 +84,21 @@ dialog { border: 0; border-radius: 12px; padding: 0; width: min(760px, 94vw); bo
 dialog::backdrop { background: rgba(30,25,15,.35); }
 .dlg { padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; }
 .dlg h2 { margin: 0; }
-/* evolution arena: the circle of peeps from the original game */
-.evo { display: grid; grid-template-columns: minmax(280px, 500px) minmax(260px, 380px); gap: 18px; align-items: start; margin-top: 14px; }
-@media (max-width: 900px) { .evo { grid-template-columns: 1fr; } }
+/* ---- evolution sandbox, styled after the original game's sandbox ---- */
+.sandbox { display: grid; grid-template-columns: minmax(300px, 560px) minmax(340px, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 920px) { .sandbox { grid-template-columns: 1fr; } }
+.sb-ring { position: relative; }
 .arena { position: relative; width: 100%; aspect-ratio: 1; }
 .arena svg.links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.arena svg.links line { stroke: #d9d2c4; stroke-width: 1; opacity: .5; transition: opacity .25s, stroke .25s; }
-.arena svg.links line.hot { stroke: #555; opacity: .9; stroke-width: 1.6; transition: none; }
+.arena svg.links line { stroke: #c9c9c9; stroke-width: 1; opacity: .55; transition: opacity .25s, stroke .25s; }
+.arena svg.links line.hot { stroke: #444; opacity: .9; stroke-width: 1.6; transition: none; }
 .arena.moving svg.links { opacity: 0; }
-.arena .phase { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; font: 26px "FuturaHandwritten", sans-serif; color: #555; pointer-events: none; }
-.arena .phase small { display: block; font-size: 15px; color: var(--muted); }
+.arena .phase { position: absolute; left: 0; right: 0; top: 75%; text-align: center; font: 20px "FuturaHandwritten", sans-serif; color: #555; pointer-events: none; }
+.arena .phase small { display: block; font-size: 14px; color: var(--muted); }
 .peep { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: transform var(--tween, .6s) ease-in-out, opacity var(--tween, .6s); }
 .peep .body { position: absolute; transform: translate(-50%, -62%); }
 .peep .body.mirror { transform: translate(-50%, -62%) scaleX(-1); }
-.peep .coins { position: absolute; transform: translate(-50%, -50%); font: 16px "FuturaHandwritten", sans-serif; color: #444; white-space: nowrap; opacity: 0; transition: opacity .2s; }
+.peep .coins { position: absolute; transform: translate(-50%, -50%); font: 17px "FuturaHandwritten", sans-serif; color: #444; white-space: nowrap; opacity: 0; transition: opacity .2s; }
 .arena.scored .peep .coins { opacity: 1; }
 .peep.worst .coins { color: var(--cheat); }
 .peep.best .coins { color: #23733d; }
@@ -102,6 +106,45 @@ dialog::backdrop { background: rgba(30,25,15,.35); }
 .peep.best .body { filter: drop-shadow(0 0 4px rgba(75,178,106,.9)); }
 .peep.dying { opacity: 0; }
 .peep.newborn { opacity: 0; }
+/* START / step / reset: the original's hand-drawn buttons */
+.sb-controls { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 16px; align-items: center; }
+.ogbtn { width: 115px; height: 55px; border: 0; padding: 4px 0 0; cursor: pointer; font: 24px "FuturaHandwritten", sans-serif; color: #000;
+  background: url(../assets/ui/button_short.png) -20px -35px / 150px 375px no-repeat; transition: transform .1s ease-out; }
+.ogbtn:hover { background-position: -20px -160px; transform: scale(1.03); }
+.ogbtn:focus-visible { outline: 2px dashed #888; outline-offset: 4px; }
+.ogbtn:disabled { background-position: -20px -285px; color: #ccc; cursor: default; transform: none; }
+.sb-status { text-align: center; margin-top: 6px; }
+/* POPULATION / PAYOFFS / RULES tabs */
+.sb-tabs { display: flex; gap: 6px; padding-left: 4px; position: relative; z-index: 1; }
+.sb-tabs button { font: 26px "FuturaHandwritten", sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #333; cursor: pointer;
+  background: #cfcfcf; border: 3px solid #b9b9b9; border-bottom: 0; border-radius: 16px 18px 0 0; padding: 8px 18px 4px; margin-bottom: -3px; }
+.sb-tabs button.on { background: #fff; border-color: #cfcfcf; padding-bottom: 7px; }
+.sb-page { background: #fff; border: 3px solid #cfcfcf; border-radius: 4px 22px 20px 22px; padding: 18px 22px 20px; }
+.sb-lead { font: 21px "FuturaHandwritten", sans-serif; margin: 0 0 14px; }
+.sb-note { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+.sb-pop { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 30px; }
+.sb-pop h4 { grid-column: 1 / -1; margin: 10px 0 0; font: 17px "FuturaHandwritten", sans-serif; color: var(--muted); letter-spacing: .05em; }
+.sb-row { display: grid; grid-template-columns: 44px 1fr auto; grid-template-rows: 36px 30px; column-gap: 8px; align-items: center; }
+.sb-row .hat { grid-row: 1; }
+.sb-row .nm { font: 19px "FuturaHandwritten", sans-serif; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-row .num { font: 24px "FuturaHandwritten", sans-serif; min-width: 26px; text-align: right; }
+.sb-row input { grid-column: 1 / -1; }
+.sb-row.wide { grid-column: 1 / -1; }
+.hat { width: 40px; height: 40px; background-repeat: no-repeat; }
+.sb-sliders { display: flex; flex-direction: column; gap: 14px; }
+.sb-slide { display: grid; grid-template-columns: 1fr auto; row-gap: 2px; align-items: end; }
+.sb-slide .sb-lbl { font: 19px "FuturaHandwritten", sans-serif; }
+.sb-slide .sb-lbl .c { color: var(--coop); font-weight: normal; } .sb-slide .sb-lbl .d { color: var(--cheat); font-weight: normal; }
+.sb-slide output { font: 26px "FuturaHandwritten", sans-serif; }
+.sb-slide input { grid-column: 1 / -1; }
+/* the original's slider track and knob */
+input.og { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; padding: 0; border: 0; cursor: pointer;
+  background: url(../assets/ui/slider_bg.png) center / 100% 30px no-repeat; }
+input.og::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; border: 0; background: url(../assets/ui/slider_knob.png) center / 100% 100%; cursor: grab; }
+input.og::-moz-range-thumb { width: 30px; height: 30px; border: 0; border-radius: 0; background: url(../assets/ui/slider_knob.png) center / 100% 100%; cursor: grab; }
+input.og::-moz-range-track { background: transparent; }
+input.og:focus-visible { outline: 2px dashed #aaa; outline-offset: 2px; }
+.sb-score { margin-top: 22px; max-width: 560px; }
 </style>
 </head>
 <body>
@@ -169,24 +212,52 @@ dialog::backdrop { background: rgba(30,25,15,.35); }
 
 <!-- EVOLUTION -->
 <section class="tab" id="tab-evolution">
-  <div class="card">
-    <p class="muted small" style="margin-top:0">Each generation: play a tournament, remove the lowest-scoring agents, and copy the highest-scoring ones (the same rules as the original game).</p>
-    <div class="counts" id="eCounts"></div>
-    <div class="row" style="margin-top:12px">
-      <div class="rules" data-rules="evolution"></div>
-      <label>Generations <input type="number" id="eGens" value="20" min="1" max="500"></label>
-      <label>Animation <select id="eSpeed">
-        <option value="slow">Slow: watch each step</option>
-        <option value="normal" selected>Normal</option>
-        <option value="fast">Fast</option>
-        <option value="off">Off: score card only</option>
-      </select></label>
-      <button class="btn primary" id="eRun">Evolve</button>
-      <button class="btn" id="eStop" disabled>Stop</button>
+  <div class="sandbox">
+    <div class="sb-left">
+      <div class="sb-ring">
+        <div class="arena" id="eArena"></div>
+        <div class="sb-controls">
+          <button class="ogbtn" id="eStart">START</button>
+          <button class="ogbtn" id="eStep">step</button>
+          <button class="ogbtn" id="eReset">reset</button>
+        </div>
+      </div>
+      <div class="status sb-status" id="eStatus"></div>
     </div>
-    <div class="status" id="eStatus"></div>
+    <div class="sb-right">
+      <div class="sb-tabs" role="tablist">
+        <button data-sb="pop" class="on">Population</button><button data-sb="pay">Payoffs</button><button data-sb="rules">Rules</button>
+      </div>
+      <div class="sb-page" data-page="pop">
+        <p class="sb-lead">Start off with this distribution of players:</p>
+        <div class="sb-pop" id="eCounts"></div>
+        <p class="sb-note" id="eTotal"></p>
+      </div>
+      <div class="sb-page" data-page="pay" hidden>
+        <p class="sb-lead">Change the payoffs and see what evolves:</p>
+        <div class="sb-sliders">
+          <div class="sb-slide"><div class="sb-lbl">Both <b class="c">cooperate</b>: each gets</div><output data-out="R"></output><input class="og" type="range" min="-5" max="5" step="1" data-evo="R"></div>
+          <div class="sb-slide"><div class="sb-lbl">One <b class="d">cheats</b>: the cheater gets</div><output data-out="T"></output><input class="og" type="range" min="-5" max="5" step="1" data-evo="T"></div>
+          <div class="sb-slide"><div class="sb-lbl">…and the <b class="c">cooperator</b> gets</div><output data-out="S"></output><input class="og" type="range" min="-5" max="5" step="1" data-evo="S"></div>
+          <div class="sb-slide"><div class="sb-lbl">Both <b class="d">cheat</b>: each gets</div><output data-out="P"></output><input class="og" type="range" min="-5" max="5" step="1" data-evo="P"></div>
+        </div>
+      </div>
+      <div class="sb-page" data-page="rules" hidden>
+        <div class="sb-sliders">
+          <div class="sb-slide"><div class="sb-lbl">Rounds per match</div><output data-out="turns"></output><input class="og" type="range" min="1" max="50" step="1" data-evo="turns"></div>
+          <div class="sb-slide"><div class="sb-lbl">Each generation, eliminate the bottom and copy the top</div><output data-out="selection"></output><input class="og" type="range" min="1" max="12" step="1" data-evo="selection"></div>
+          <div class="sb-slide"><div class="sb-lbl">Chance a move is a mistake</div><output data-out="noise"></output><input class="og" type="range" min="0" max="50" step="1" data-evo="noise"></div>
+          <div class="sb-slide"><div class="sb-lbl">Stop after this many generations</div><output data-out="gens"></output><input class="og" type="range" min="1" max="200" step="1" id="eGens" data-evo="gens"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label>Animation <select id="eSpeed"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>
+          <label>Seed <input type="number" data-evo="seed" style="width:80px"></label>
+          <label class="inline" title="Tell AI players how many rounds the match lasts"><input type="checkbox" data-evo="revealTurns"> AI knows match length</label>
+        </div>
+      </div>
+    </div>
   </div>
-  <div id="eOut"></div>
+  <div class="card sb-score"><h3 style="margin:0 0 6px" id="eGen">Generation 0</h3><table id="eCard"></table></div>
 </section>
 
 <!-- ACCOUNT -->
@@ -198,8 +269,10 @@ dialog::backdrop { background: rgba(30,25,15,.35); }
       <h3>OpenRouter <span class="pill" id="orPill">not connected</span></h3>
       <p class="small muted">One account for Claude, GPT, Gemini, Llama and more. You sign in on openrouter.ai and approve this app; it receives a key tied to your account that you can cap or revoke there.</p>
       <div class="row"><button class="btn primary" id="orConnect">Connect OpenRouter</button><button class="btn" id="orDisconnect">Disconnect</button></div>
+      <label class="inline" style="margin-top:8px"><input type="checkbox" id="orRemember"> Remember on this device</label>
+      <p class="small muted" style="margin:4px 0 0">Off by default: the key is forgotten when you close this tab. Before connecting, set a <b>credit limit</b> for this app in your <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">OpenRouter key settings</a>; you can revoke the key there at any time.</p>
       <h3>Puter <span class="pill" id="puterPill">not connected</span></h3>
-      <p class="small muted">"User-pays" sign-in: usage comes out of your Puter account balance. Good for a quick try without setting anything up.</p>
+      <p class="small muted">"User-pays" sign-in: usage comes out of your Puter account balance. Good for a quick try without setting anything up. Signing in loads Puter's script into this page.</p>
       <div class="row"><button class="btn" id="puterConnect">Sign in with Puter</button></div>
       <h3>Mock</h3>
       <p class="small muted">Always available, free, offline. Runs a built-in strategy through the whole prompt pipeline, so you can test the setup before spending anything.</p>

@@ -15,12 +15,39 @@ const store = {
   del(k) { try { localStorage.removeItem("trustlab:" + k); } catch {} },
 };
 
+// ---------- the OpenRouter key ----------
+// Kept for this browser session only, unless the user ticks "Remember on this
+// device". Anything stored on github.io is readable by every page on the same
+// <user>.github.io origin, so long-lived storage is opt-in.
+const keyStore = {
+  remembered: () => { try { return localStorage.getItem("trustlab:rememberKey") === "1"; } catch { return false; } },
+  get() {
+    try { return sessionStorage.getItem("trustlab:openrouterKey") || (this.remembered() ? JSON.parse(localStorage.getItem("trustlab:openrouterKey")) : null); } catch { return null; }
+  },
+  set(k, remember) {
+    try {
+      sessionStorage.setItem("trustlab:openrouterKey", k);
+      if (remember) { localStorage.setItem("trustlab:rememberKey", "1"); localStorage.setItem("trustlab:openrouterKey", JSON.stringify(k)); }
+      else { localStorage.removeItem("trustlab:rememberKey"); localStorage.removeItem("trustlab:openrouterKey"); }
+    } catch {}
+  },
+  clear() { try { sessionStorage.removeItem("trustlab:openrouterKey"); localStorage.removeItem("trustlab:openrouterKey"); localStorage.removeItem("trustlab:rememberKey"); } catch {} },
+};
+// Older versions always stored the key; drop it unless the user opted in.
+try { if (!keyStore.remembered()) localStorage.removeItem("trustlab:openrouterKey"); } catch {}
+
+const loadMine = () => {
+  const out = [];
+  for (const a of store.get("archetypes", [])) { try { out.push(normalizeArchetype(a)); } catch {} }
+  return out;
+};
+
 // ---------- state ----------
 const state = {
   builtins: builtinArchetypes(),
   repo: [], // shipped with the repo (lab/archetypes/*.json)
-  mine: store.get("archetypes", []), // created/edited in this browser
-  orKey: store.get("openrouterKey", null),
+  mine: loadMine(), // created/edited in this browser
+  orKey: keyStore.get(),
   models: { decisions: store.get("model:decisions", DEFAULT_DECISIONS_MODEL), openrouter: store.get("model:openrouter", ""), puter: store.get("model:puter", "gpt-5-nano") },
   orModelList: [],
   running: false,
@@ -96,9 +123,30 @@ function avatar(a, h = 44) {
     const s = h / 140;
     return `<div class="avatar" style="width:${79 * s}px;height:${h}px;background-image:url(../assets/tournament/tournament_peep.png);background-size:${512 * s}px ${512 * s}px;background-position:-${x * s}px -${y * s}px"></div>`;
   }
-  const initials = (a.name || a.id).split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-  return `<div class="avatar ai-avatar" style="width:${h * 0.8}px;height:${h * 0.8}px;background:${esc(a.color)}" title="AI">${esc(initials)}</div>`;
+  return aiPeep(a.color, h);
 }
+// AI players: the same little person as the originals, wearing an antenna hat
+// in the archetype's colour (colours are validated as #rrggbb on load).
+const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : "#9b59b6");
+function aiPeep(color, h) {
+  const c = safeColor(color);
+  return `<svg class="avatar" width="${(79 * h) / 140}" height="${h}" viewBox="0 0 79 140" aria-hidden="true">
+    <path d="M30,106 L30,131 L37,131 L37,121 L43,121 L43,131 L50,131 L50,106" fill="#fff" stroke="${c}" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="40" cy="84" r="24" fill="#fff" stroke="${c}" stroke-width="5"/>
+    <circle cx="32" cy="86" r="3.4" fill="${c}"/><circle cx="48" cy="86" r="3.4" fill="${c}"/>
+    ${aiHatPaths(c)}
+  </svg>`;
+}
+const aiHatPaths = (c) => `<line x1="40" y1="40" x2="40" y2="20" stroke="${c}" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="40" cy="16" r="6" fill="${c}"/>
+    <path d="M19,63 Q19,39 40,39 Q61,39 61,63 Z" fill="${c}" stroke="${c}" stroke-width="4" stroke-linejoin="round"/>
+    <line x1="12" y1="63" x2="68" y2="63" stroke="${c}" stroke-width="6" stroke-linecap="round"/>`;
+// The hat on its own, for the population panel (originals use the game's hat sprites).
+function hatIcon(a, size = 40) {
+  if (a.kind === "builtin") return `<div class="hat" style="width:${size}px;height:${size}px;background-image:url(../assets/ui/sandbox_hats.png);background-size:${size * 8}px ${size}px;background-position:-${FRAMES[a.builtin] * size}px 0"></div>`;
+  return `<svg class="hat" width="${size}" height="${size}" viewBox="8 6 64 64" aria-hidden="true">${aiHatPaths(safeColor(a.color))}</svg>`;
+}
+const SHORT_NAMES = { tft: "Copycat", all_d: "Cheater", all_c: "Cooperator", grudge: "Grudger", prober: "Detective", tf2t: "Copykitten", pavlov: "Simpleton", random: "Random" };
 const chip = (a) => `<span style="display:inline-flex;align-items:center;gap:6px">${avatar(a, 24)}<b>${esc(a.name)}</b></span>`;
 
 // ---------- tabs ----------
@@ -107,12 +155,26 @@ $("#tabs").addEventListener("click", (e) => {
   if (!b) return;
   $$("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
   $$(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + b.dataset.tab));
-  renderSelectors();
+  if (!evoCtl.running) { renderSelectors(); if (b.dataset.tab === "evolution") evoPreview(); }
+});
+$(".sb-tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-sb]");
+  if (!b) return;
+  $$(".sb-tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  $$(".sb-page").forEach((p) => (p.hidden = p.dataset.page !== b.dataset.sb));
 });
 const gotoTab = (name) => $(`#tabs button[data-tab=${name}]`).click();
 
 // ---------- rules controls (shared settings, remembered) ----------
-const rulesState = { turns: 10, noise: 0, selection: 5, seed: 1, revealTurns: false, ...DEFAULT_PAYOFFS, ...store.get("rules", {}) };
+const RULE_DEFAULTS = { turns: 10, noise: 0, selection: 5, seed: 1, revealTurns: false, ...DEFAULT_PAYOFFS };
+const rulesState = (() => {
+  const saved = store.get("rules", {}), r = { ...RULE_DEFAULTS };
+  for (const k of Object.keys(RULE_DEFAULTS)) {
+    if (k === "revealTurns") r[k] = saved[k] === true;
+    else if (Number.isFinite(Number(saved?.[k]))) r[k] = Number(saved[k]);
+  }
+  return r;
+})();
 function renderRules() {
   for (const el of $$("[data-rules]")) {
     const evo = el.dataset.rules === "evolution";
@@ -127,6 +189,7 @@ function renderRules() {
       <label>Seed <input type="number" data-k="seed" value="${rulesState.seed}" style="width:70px"></label>
       <label class="inline" title="Tell AI players how many rounds the match lasts"><input type="checkbox" data-k="revealTurns" ${rulesState.revealTurns ? "checked" : ""}> AI knows match length</label>`;
   }
+  syncEvoPanel();
 }
 document.addEventListener("change", (e) => {
   const k = e.target.dataset?.k;
@@ -135,6 +198,27 @@ document.addEventListener("change", (e) => {
   rulesState[k] = k === "noise" ? v / 100 : v;
   store.set("rules", rulesState);
   renderRules();
+});
+// Evolution panel sliders share the same rules as the Match/Tournament tabs.
+const evoGens = () => Math.max(1, Math.min(200, Number(store.get("evo:gens", 50)) || 50));
+function syncEvoPanel() {
+  for (const el of $$("[data-evo]")) {
+    const k = el.dataset.evo;
+    const v = k === "gens" ? evoGens() : k === "noise" ? Math.round(rulesState.noise * 100) : rulesState[k];
+    if (el.type === "checkbox") el.checked = !!v; else el.value = v;
+    const out = $(`output[data-out="${k}"]`);
+    if (out) out.textContent = k === "noise" ? `${v}%` : k === "selection" ? `${v} each` : String(v);
+  }
+}
+document.addEventListener("input", (e) => {
+  const k = e.target.dataset?.evo;
+  if (!k) return;
+  const v = e.target.type === "checkbox" ? e.target.checked : Number(e.target.value);
+  if (k === "gens") store.set("evo:gens", v);
+  else { rulesState[k] = k === "noise" ? v / 100 : v; store.set("rules", rulesState); renderRules(); }
+  syncEvoPanel();
+  updateEstimates();
+  evoSettingsChanged();
 });
 const currentRules = () => makeRules({
   turns: rulesState.turns, noise: rulesState.noise, selection: rulesState.selection, seed: rulesState.seed,
@@ -294,18 +378,37 @@ function renderSelectors() {
     $(sel).innerHTML = opts;
     $(sel).value = byId()[cur] ? cur : allArchetypes()[0].id;
   }
-  for (const [el, key, defaults] of [["#tCounts", "tcounts", { tft: 1, all_d: 1, all_c: 1, grudge: 1, prober: 1 }], ["#eCounts", "ecounts", { tft: 5, all_d: 5, all_c: 5, grudge: 3, prober: 3, tf2t: 2, pavlov: 2 }]]) {
-    const counts = store.get(key, defaults);
-    $(el).innerHTML = allArchetypes().map((a) => `
-      <div class="count">${avatar(a, 28)}<span>${esc(a.name)}</span><input type="number" min="0" max="50" data-count="${key}" data-id="${esc(a.id)}" value="${counts[a.id] || 0}"></div>`).join("");
-  }
+  const clampCount = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+  const tcounts = store.get("tcounts", { tft: 1, all_d: 1, all_c: 1, grudge: 1, prober: 1 }) || {};
+  $("#tCounts").innerHTML = allArchetypes().map((a) => `
+    <div class="count">${avatar(a, 28)}<span>${esc(a.name)}</span><input type="number" min="0" max="50" data-count="tcounts" data-id="${esc(a.id)}" value="${clampCount(tcounts[a.id], 50)}"></div>`).join("");
+  // Evolution: the original sandbox's population panel (default: 3 of each, like the original)
+  const ecounts = store.get("ecounts", { tft: 3, all_d: 3, all_c: 3, grudge: 3, prober: 3, tf2t: 3, pavlov: 3, random: 4 }) || {};
+  const row = (a) => {
+    const n = clampCount(ecounts[a.id], 25), c = safeColor(a.color);
+    return `<div class="sb-row${a.kind === "prompt" ? " wide" : ""}">${hatIcon(a)}<span class="nm" style="color:${c}" title="${esc(a.name)}">${esc(a.kind === "builtin" ? SHORT_NAMES[a.id] : a.name)}</span>
+      <span class="num" style="color:${c}">${n}</span>
+      <input class="og" type="range" min="0" max="25" step="1" data-count="ecounts" data-id="${esc(a.id)}" value="${n}" aria-label="${esc(a.name)}"></div>`;
+  };
+  const ai = allArchetypes().filter((a) => a.kind === "prompt");
+  $("#eCounts").innerHTML = state.builtins.map(row).join("") + (ai.length ? `<h4>AI PLAYERS</h4>` + ai.map(row).join("") : "");
+  updateTotal();
+}
+function updateTotal() {
+  const n = readCounts("#eCounts").reduce((s, p) => s + p.count, 0);
+  $("#eTotal").textContent = `${n} players${n > 70 ? " (too many to draw every connection)" : ""}. Changing anything resets the simulation, like the original.`;
 }
 document.addEventListener("input", (e) => {
   const key = e.target.dataset?.count;
   if (!key) return;
-  const counts = store.get(key, {});
+  const counts = store.get(key, {}) || {};
   counts[e.target.dataset.id] = Math.max(0, Number(e.target.value) || 0);
   store.set(key, counts);
+  if (key === "ecounts") {
+    e.target.parentElement.querySelector(".num").textContent = e.target.value;
+    updateTotal();
+    evoSettingsChanged();
+  }
   updateEstimates();
 });
 ["#mA", "#mB"].forEach((s) => $(s).addEventListener("change", () => store.set("sel" + s, $(s).value)));
@@ -318,25 +421,24 @@ function updateEstimates() {
   const t = readCounts("#tCounts"), e = readCounts("#eCounts");
   const ents = (pop) => pop.flatMap((p) => Array(p.count).fill(all[p.archetype]));
   const tc = estimateCalls({ entrants: ents(t), turns: rules.turns });
-  const ec = estimateCalls({ entrants: ents(e), turns: rules.turns }) * (Number($("#eGens").value) || 1);
+  const ec = estimateCalls({ entrants: ents(e), turns: rules.turns }) * evoGens();
   if (!state.running) {
     $("#tStatus").textContent = `${ents(t).length} agents · ${tc ? `up to ${tc.toLocaleString()} AI moves (usually far fewer thanks to caching)` : "no AI players, so this is free"}`;
-    $("#eStatus").textContent = `${ents(e).length} agents · ${ec ? `up to ${ec.toLocaleString()} AI moves before caching` : "no AI players, so this is free"}`;
+    if (!evoCtl.running) $("#eStatus").textContent = ec ? `Up to ${ec.toLocaleString()} AI moves over ${evoGens()} generations (caching cuts this a lot).` : "";
   }
   return { tc, ec };
 }
-$("#eGens").addEventListener("input", updateEstimates);
 
 // ---------- run helpers ----------
 function beginRun(prefix) {
   state.running = true; state.stop = false;
-  $$("#mRun,#tRun,#eRun").forEach((b) => (b.disabled = true));
+  $$("#mRun,#tRun,#eStart,#eStep").forEach((b) => (b.disabled = true));
   $(`#${prefix}Stop`).disabled = false;
   $(`#${prefix}Stop`).onclick = () => { state.stop = true; $(`#${prefix}Status`).textContent = "Stopping…"; };
 }
 function endRun(prefix) {
   state.running = false;
-  $$("#mRun,#tRun,#eRun").forEach((b) => (b.disabled = false));
+  $$("#mRun,#tRun,#eStart,#eStep").forEach((b) => (b.disabled = false));
   $(`#${prefix}Stop`).disabled = true;
   renderUsage();
 }
@@ -450,7 +552,8 @@ const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
 // The circle of agents from the original sandbox: each tournament lights up
 // the connections, then the bottom agents vanish and the top ones are copied
 // next to themselves, and everyone slides round to make room.
-function createArena(el, all) {
+function createArena(el, allAtStart) {
+  let all = allAtStart;
   el.innerHTML = `<svg class="links" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><div class="phase"></div>`;
   const svg = el.querySelector("svg.links"), phase = el.querySelector(".phase");
   const nodes = new Map(); // uid -> { el, body, coins, angle }
@@ -461,14 +564,14 @@ function createArena(el, all) {
 
   const peepHeight = (n) => {
     const w = el.clientWidth || 480;
-    return Math.max(22, Math.min(74, (w * 2.3) / Math.max(n, 8)));
+    return Math.max(24, Math.min(84, (w * 3.1) / Math.max(n, 8)));
   };
   function makeNode(a, h) {
     const arch = all[a.archetype];
     const d = document.createElement("div");
     d.className = "peep";
     d.title = arch.name;
-    d.innerHTML = `<div class="body">${arch.kind === "builtin" ? avatar(arch, h) : avatar(arch, h * 0.7)}</div><div class="coins"></div>`;
+    d.innerHTML = `<div class="body">${avatar(arch, h)}</div><div class="coins"></div>`;
     el.appendChild(d);
     return { el: d, body: d.querySelector(".body"), coins: d.querySelector(".coins"), angle: 0, builtin: arch.kind === "builtin" };
   }
@@ -505,6 +608,7 @@ function createArena(el, all) {
   const linesOf = (uid) => order.filter((o) => o !== uid).map((o) => lines.get(uid + "|" + o)).filter(Boolean);
 
   return {
+    reset(newAll) { all = newAll; el.classList.remove("scored", "moving"); },
     setPhase(title, sub = "") { phase.innerHTML = title ? `${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ""}` : ""; },
     // Lay out a ring instantly (generation 0).
     set(ring) {
@@ -583,71 +687,138 @@ function createArena(el, all) {
       }
       order.forEach((u, i) => { const n = nodes.get(u); n.angle = to[i]; place(n); });
       // Resize everyone to fit the new population size.
-      for (const a of ring) { const n = nodes.get(a.uid); n.body.innerHTML = avatar(all[a.archetype], n.builtin ? h : h * 0.7); }
+      for (const a of ring) { const n = nodes.get(a.uid); n.body.innerHTML = avatar(all[a.archetype], h); }
       drawLinks();
       el.classList.remove("moving");
     },
   };
 }
 
-$("#eRun").onclick = async () => {
-  const all = byId();
-  const pop = readCounts("#eCounts");
+// START / step / reset, like the original sandbox:
+//   START runs continuously (and becomes STOP); step advances one stage at a
+//   time (play → eliminate → reproduce); reset rebuilds the ring from the panel.
+const evoCtl = { running: false, mode: "paused", stepOnce: false, waiter: null, arena: null, run: null, order: [] };
+function evoRelease() { const w = evoCtl.waiter; evoCtl.waiter = null; w?.(); }
+function evoGate() {
+  if (state.stop || evoCtl.mode === "auto") return Promise.resolve();
+  if (evoCtl.stepOnce) { evoCtl.stepOnce = false; return Promise.resolve(); }
+  return new Promise((r) => { evoCtl.waiter = r; });
+}
+function setStartLabel() { $("#eStart").textContent = evoCtl.running && evoCtl.mode === "auto" ? "STOP" : "START"; }
+const evoSpeed = () => SPEEDS[$("#eSpeed").value] || SPEEDS.normal;
+
+function evoPopulation() { return readCounts("#eCounts"); }
+// Draw the starting ring for the current settings (no games played yet).
+function evoPreview() {
+  if (evoCtl.running) return;
+  const all = byId(), pop = evoPopulation();
+  if (!evoCtl.arena) evoCtl.arena = createArena($("#eArena"), all);
+  let serial = 0;
+  const ring = pop.flatMap((p) => Array.from({ length: p.count }, () => ({ uid: `${p.archetype}#${serial++}`, archetype: p.archetype })));
+  evoCtl.arena.reset(all);
+  evoCtl.arena.set(ring);
+  evoCtl.arena.setPhase(ring.length < 2 ? "Add at least two players" : "");
+  evoCtl.order = pop.map((p) => p.archetype);
+  drawScoreCard(0, pop, null, evoCtl.order, all);
+}
+async function evoReset() {
+  if (evoCtl.running) {
+    state.stop = true;
+    evoRelease();
+    await evoCtl.run;
+  }
+  evoPreview();
+  updateEstimates();
+}
+let evoResetTimer = null;
+function evoSettingsChanged() {
+  clearTimeout(evoResetTimer);
+  evoResetTimer = setTimeout(() => evoReset(), evoCtl.running ? 250 : 0);
+}
+
+function evoGo(fromStep) {
+  if (evoCtl.running) {
+    if (fromStep) {
+      evoCtl.mode = "paused";
+      // Waiting at a stage → do that one stage. Mid-animation → let the next stage through.
+      if (evoCtl.waiter) evoRelease(); else evoCtl.stepOnce = true;
+    } else {
+      evoCtl.mode = evoCtl.mode === "auto" ? "paused" : "auto";
+      if (evoCtl.mode === "auto") { evoCtl.stepOnce = false; evoRelease(); }
+    }
+    setStartLabel();
+    return;
+  }
+  const all = byId(), pop = evoPopulation();
   const n = pop.reduce((s, p) => s + p.count, 0);
-  if (n < 2) { $("#eStatus").textContent = "Add at least two agents."; return; }
+  if (n < 2) { $("#eStatus").textContent = "Add at least two players."; return; }
   const err = checkReady(pop.map((p) => all[p.archetype]));
   if (err) { $("#eStatus").innerHTML = `<span class="err">${esc(err)}</span>`; return; }
   if (!confirmCost(updateEstimates().ec)) return;
-  const gens = Number($("#eGens").value) || 20;
-  const speed = SPEEDS[$("#eSpeed").value] || null;
+  evoCtl.mode = fromStep ? "paused" : "auto";
+  evoCtl.stepOnce = !!fromStep;
+  evoCtl.run = evoRun(pop, all);
+}
+$("#eStart").onclick = () => evoGo(false);
+$("#eStep").onclick = () => evoGo(true);
+$("#eReset").onclick = () => evoReset();
+
+async function evoRun(pop, all) {
+  evoCtl.running = true; state.running = true; state.stop = false;
+  $$("#mRun,#tRun").forEach((b) => (b.disabled = true));
+  setStartLabel();
+  const arena = evoCtl.arena;
   const order = pop.map((p) => p.archetype);
-  const history = [];
-  $("#eOut").innerHTML = `<div class="evo">
-      ${speed ? `<div class="card"><div class="arena" id="eArena"></div></div>` : ""}
-      <div class="card" style="${speed ? "" : "grid-column:1/-1"}"><h3 style="margin:0 0 6px" id="eGen">Generation 0</h3><table id="eCard"></table></div>
-    </div>`;
-  const arena = speed ? createArena($("#eArena"), all) : null;
-  beginRun("e");
-  let playStart = performance.now();
+  let last = null, playStart = performance.now();
   try {
     await evolve(pop, all, currentRules(), {
-      generations: gens, makePlayer: factory(), shouldStop: () => state.stop,
+      generations: evoGens(), makePlayer: factory(), shouldStop: () => state.stop,
+      beforeGeneration: async (g) => {
+        $("#eStatus").textContent = evoCtl.mode === "auto" ? "" : `Generation ${g}: press step to play.`;
+        await evoGate();
+        if (!state.stop) { arena.setPhase("playing…"); $("#eStatus").textContent = `Generation ${g}: playing…`; }
+        playStart = performance.now();
+      },
       onMatch: (m, d, total, g) => {
-        if (d === 1) arena?.setPhase(`Generation ${g}`, "playing…");
-        arena?.flash(m.a, m.b);
+        arena.flash(m.a, m.b);
         if (d % 10 === 0 || d === total) $("#eStatus").textContent = `Generation ${g}: match ${d} of ${total}…`;
       },
       onGeneration: async (ev) => {
         const { generation, population, leaderboard } = ev;
-        if (arena && generation === 0) arena.set(ev.ring);
-        if (arena && generation > 0 && !state.stop) {
-          // 1. play: if the tournament was instant (no AI players), replay it as a sweep so you can see it
-          if (performance.now() - playStart < 600) { arena.setPhase(`Generation ${generation}`, "playing…"); await arena.sweep(speed.sweep); }
-          // 2. scores, with the worst and best marked
-          const best = ev.born.map((b) => b.parent);
-          arena.setPhase("");
-          arena.showScores(ev.coins, ev.eliminated, best);
-          await sleep(speed.scores);
-          // 3. eliminate the bottom
-          await arena.eliminate(ev.eliminated, speed.eliminate);
-          // 4. reproduce the top
-          arena.hideScores();
-          await arena.reproduce(ev.born, ev.ring, speed.reproduce);
-          await sleep(speed.rest);
-        }
-        history.push(Object.fromEntries(population.map((p) => [p.archetype, p.count])));
+        last = population;
+        if (generation === 0) { arena.set(ev.ring); return; }
+        if (state.stop) return;
+        const speed = evoSpeed();
+        // play: if the tournament was instant (no AI players), replay it as a sweep so you can see it
+        if (performance.now() - playStart < 600) await arena.sweep(speed.sweep);
+        arena.setPhase("");
+        arena.showScores(ev.coins, ev.eliminated, ev.born.map((b) => b.parent));
         drawScoreCard(generation, population, leaderboard, order, all);
-        $("#eStatus").textContent = `Generation ${generation}: ${population.map((p) => `${all[p.archetype].name} ${p.count}`).join(", ")}`;
-        playStart = performance.now();
+        if (evoCtl.mode === "auto") await sleep(speed.scores);
+        else $("#eStatus").textContent = `Generation ${generation}: scores are in. Press step to eliminate the bottom ${ev.eliminated.length}.`;
+        await evoGate();
+        if (state.stop) return;
+        await arena.eliminate(ev.eliminated, speed.eliminate);
+        if (evoCtl.mode !== "auto") $("#eStatus").textContent = `Generation ${generation}: press step to copy the top ${ev.born.length}.`;
+        await evoGate();
+        if (state.stop) return;
+        arena.hideScores();
+        await arena.reproduce(ev.born, ev.ring, speed.reproduce);
+        if (evoCtl.mode === "auto") await sleep(speed.rest);
       },
     });
-    arena?.setPhase("");
-    const last = history[history.length - 1];
-    const alive = Object.keys(last);
-    $("#eStatus").textContent = alive.length === 1 ? `${all[alive[0]].name} took over the whole population.` : state.stop ? `Stopped after ${history.length - 1} generations.` : `Finished ${history.length - 1} generations. No single archetype has taken over yet.`;
-  } catch (e) { $("#eStatus").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
-  finally { endRun("e"); }
-};
+    if (!state.stop && last) {
+      $("#eStatus").textContent = last.length === 1 ? `${all[last[0].archetype].name} took over the whole population.` : `Reached ${evoGens()} generations. No single character has taken over yet.`;
+    }
+  } catch (e) {
+    if (!state.stop) $("#eStatus").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  } finally {
+    evoCtl.running = false; state.running = false; evoCtl.mode = "paused"; evoCtl.waiter = null;
+    $$("#mRun,#tRun").forEach((b) => (b.disabled = false));
+    setStartLabel();
+    renderUsage();
+  }
+}
 // Score card: how many of each character are left, and how they scored last tournament.
 function drawScoreCard(generation, population, leaderboard, order, all) {
   const count = Object.fromEntries(population.map((p) => [p.archetype, p.count]));
@@ -665,13 +836,18 @@ async function finishOAuth() {
   try {
     const key = await openRouterAuth.finish();
     if (key) {
-      state.orKey = key; store.set("openrouterKey", key); llm.setOpenRouterKey(key);
+      state.orKey = key; keyStore.set(key, $("#orRemember").checked); llm.setOpenRouterKey(key);
       gotoTab("account");
     }
   } catch (e) { $("#orModelInfo").innerHTML = `<span class="err">${esc(e.message)}</span>`; gotoTab("account"); }
 }
 $("#orConnect").onclick = () => openRouterAuth.start(location.origin + location.pathname);
-$("#orDisconnect").onclick = () => { state.orKey = null; store.del("openrouterKey"); llm.setOpenRouterKey(null); renderAccount(); };
+$("#orDisconnect").onclick = () => { state.orKey = null; keyStore.clear(); llm.setOpenRouterKey(null); renderAccount(); };
+$("#orRemember").checked = keyStore.remembered();
+$("#orRemember").addEventListener("change", (e) => {
+  try { if (e.target.checked) localStorage.setItem("trustlab:rememberKey", "1"); else localStorage.removeItem("trustlab:rememberKey"); } catch {}
+  if (state.orKey) keyStore.set(state.orKey, e.target.checked);
+});
 $("#puterConnect").onclick = async () => {
   try {
     if (!window.puter) await loadScript("https://js.puter.com/v2/");
@@ -740,7 +916,7 @@ function renderUsage() {
 }
 
 // ---------- boot ----------
-function renderAll() { renderGallery(); renderSelectors(); renderRules(); updateEstimates(); renderAccount(); }
+function renderAll() { renderGallery(); renderSelectors(); renderRules(); updateEstimates(); renderAccount(); if (!evoCtl.running) evoPreview(); }
 async function boot() {
   try {
     const files = await (await fetch("./archetypes/index.json")).json();
