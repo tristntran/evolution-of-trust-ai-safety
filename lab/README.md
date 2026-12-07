@@ -22,7 +22,7 @@ lab/
 
 ```bash
 cd lab
-node serve.js            # → http://localhost:8080/lab/
+node serve.js            # → http://localhost:8080/lab/  (localhost only; HOST=0.0.0.0 to share on your network)
 npm test                 # engine tests, no network needed
 ```
 
@@ -38,7 +38,14 @@ The app holds **no API keys** and has no backend. Each user connects their own a
 | **Puter** | "User-pays" sign-in via Puter.js. Usage comes out of the user's Puter balance. Chat engine only. | GPT, Claude, Gemini, … |
 | **Mock** | Offline, free. Runs a built-in strategy through the whole pipeline for testing. | n/a |
 
-Credentials are stored only in that user's browser (`localStorage`) and sent only to the provider they connected.
+The OpenRouter key is kept **for the browser session only** (it's forgotten when the tab closes) unless the user ticks *Remember on this device*. It's only ever sent to openrouter.ai.
+
+### Security notes
+- **Shared origin.** Every GitHub Pages site under `<user>.github.io` shares one browser origin, so a remembered key is readable by scripts on your other Pages sites. That's why remembering is opt-in. Serving the lab from its own domain or subdomain removes the issue.
+- **Credit limits.** Ask users to set a credit limit on the key in their OpenRouter settings. The app links there next to the Connect button.
+- **Content-Security-Policy.** The page may only load scripts from itself (plus Puter's script, once someone signs in with Puter) and only talk to itself, openrouter.ai and Puter.
+- **Shared archetype files are untrusted.** Every field is validated on import: ids, colours (`#rrggbb` only), enums, numbers and lengths. Anything unexpected falls back to a default.
+- **Prompts leave your machine.** OpenRouter forwards prompts to the provider that runs the model. Don't put secrets in personas, and turn on Zero Data Retention routing in your OpenRouter privacy settings if prompt privacy matters (for example, contest entries).
 
 **Why not "Sign in with Claude"?** Anthropic doesn't allow third-party apps to use Claude.ai/subscription logins, so Claude models go through OpenRouter. **Sign in with ChatGPT** (using a user's ChatGPT plan) is currently offered for open-source tools that run *locally*, and could be added as a provider for the CLI/local mode later.
 
@@ -49,6 +56,20 @@ Credentials are stored only in that user's browser (`localStorage`) and sent onl
 - `"selection": "sample"`: draw the move from the probabilities (seeded, so still reproducible)
 
 **Chat.** Any OpenRouter/Puter chat model writes a one-line reason, then a move. Slower and pricier, but you can read *why* it played what it did.
+
+## What the model sees each move
+
+Every move is a fresh, stateless call. Nothing carries over between calls; the prompt rebuilds the whole picture each time:
+
+- **System / `game_rules`**: the rules and payoffs (plus the noise and match-length lines, if they apply).
+- **Persona / `your_persona_and_strategy`**: the archetype's prompt.
+- **User / `situation`**: every round of *the current match* so far ("Round 1: you COOPERATE, opponent CHEAT", …), both running totals, and which round it is now.
+
+`historyWindow: 0` (the default for every shipped archetype) means the full match history is always included. A match is the whole relationship with that opponent: as in the original game, players start each match fresh and don't know who they're facing, so nothing from games against *other* opponents (or earlier generations) is carried in. Chat archetypes see past moves but not their own past one-line reasons. Open "what the model saw" under any move in the Match tab to see the exact payload.
+
+## Evolution animation
+
+The Evolution tab shows the circle of agents from the original sandbox. Each generation, connections light up as matches are played, everyone's coins appear (green = top, about to be copied; red = bottom, about to be removed), the losers fade out, the winners' clones appear next to them, and the ring re-spaces. A score card beside it lists how many of each character are left and their average coins in the last tournament. Pick a speed, or "Off" for the score card only. With AI players, connections flash live as each match finishes.
 
 ## Archetype format
 
