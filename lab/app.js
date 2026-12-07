@@ -538,9 +538,9 @@ function renderTournament(t, all) {
 // ---------- EVOLUTION ----------
 // Timings (ms) per animation speed. "off" = chart only, no arena.
 const SPEEDS = {
-  slow: { sweep: 70, scores: 1700, eliminate: 800, reproduce: 1200, rest: 500 },
-  normal: { sweep: 28, scores: 900, eliminate: 450, reproduce: 750, rest: 200 },
-  fast: { sweep: 0, scores: 250, eliminate: 160, reproduce: 260, rest: 30 },
+  slow: { sweep: 70, scores: 1700, eliminate: 800, reproduce: 1600, rest: 500 },
+  normal: { sweep: 28, scores: 900, eliminate: 450, reproduce: 900, rest: 200 },
+  fast: { sweep: 8, scores: 250, eliminate: 160, reproduce: 300, rest: 30 },
 };
 const sleep = (ms) => new Promise((r) => {
   const t0 = performance.now();
@@ -589,21 +589,31 @@ function createArena(el, allAtStart) {
     const a = nodes.get(uid).angle;
     return [50 + Math.cos(a) * R, 50 + Math.sin(a) * R];
   };
+  // The web of connections. Each line remembers its two players, so the whole
+  // web can follow them as they glide around the wheel.
+  let segs = []; // [line, uidA, uidB]
   function drawLinks() {
     lines = new Map();
+    segs = [];
     const ns = "http://www.w3.org/2000/svg";
     svg.textContent = "";
     if (order.length > 70) return; // too many to draw usefully
     for (let i = 0; i < order.length; i++)
       for (let j = i + 1; j < order.length; j++) {
-        const [x1, y1] = pos(order[i]), [x2, y2] = pos(order[j]);
         const l = document.createElementNS(ns, "line");
-        l.setAttribute("x1", x1); l.setAttribute("y1", y1); l.setAttribute("x2", x2); l.setAttribute("y2", y2);
         l.setAttribute("vector-effect", "non-scaling-stroke");
         svg.appendChild(l);
         lines.set(order[i] + "|" + order[j], l);
         lines.set(order[j] + "|" + order[i], l);
+        segs.push([l, order[i], order[j]]);
       }
+    updateLinks();
+  }
+  function updateLinks() {
+    for (const [l, a, b] of segs) {
+      const [x1, y1] = pos(a), [x2, y2] = pos(b);
+      l.setAttribute("x1", x1); l.setAttribute("y1", y1); l.setAttribute("x2", x2); l.setAttribute("y2", y2);
+    }
   }
   const linesOf = (uid) => order.filter((o) => o !== uid).map((o) => lines.get(uid + "|" + o)).filter(Boolean);
 
@@ -654,6 +664,7 @@ function createArena(el, allAtStart) {
         const n = nodes.get(uid);
         if (!n) continue;
         for (const l of linesOf(uid)) l.remove();
+        segs = segs.filter(([, a, b]) => a !== uid && b !== uid);
         n.el.style.setProperty("--tween", `${ms}ms`);
         n.el.style.transform = `translate(${Math.random() * 20 - 10}px, ${Math.random() * 20 - 10}px) rotate(${Math.random() * 30 - 15}deg)`;
         n.el.classList.add("dying");
@@ -662,33 +673,37 @@ function createArena(el, allAtStart) {
       for (const uid of uids) { nodes.get(uid)?.el.remove(); nodes.delete(uid); }
       order = order.filter((u) => !uids.includes(u));
     },
-    // Clones appear beside their parent, then everyone slides to even spacing.
+    // The wheel turns: each clone appears right beside its parent, then everyone
+    // glides around the circle to even spacing, dragging the web of
+    // connections with them, so each surviving colour grows as a band.
     async reproduce(born, ring, ms) {
       const h = peepHeight(ring.length);
       for (const b of born) {
         const n = makeNode(b, h);
-        n.angle = (nodes.get(b.parent)?.angle ?? 0) + 0.1;
+        n.angle = (nodes.get(b.parent)?.angle ?? 0) + 0.1; // just after its parent, like the original
+        n.el.style.setProperty("--tween", "200ms");
         n.el.classList.add("newborn");
         place(n);
         nodes.set(b.uid, n);
       }
       order = ring.map((a) => a.uid);
-      el.classList.add("moving");
+      drawLinks(); // newborns are wired in before the wheel moves
       await frame();
-      for (const b of born) { const n = nodes.get(b.uid); n.el.style.setProperty("--tween", `${Math.min(ms, 400)}ms`); n.el.classList.remove("newborn"); }
+      for (const b of born) nodes.get(b.uid).el.classList.remove("newborn");
       const from = order.map((u) => nodes.get(u).angle), to = order.map((_, i) => ringAngle(i, order.length));
       const t0 = performance.now();
       for (;;) {
         const t = ms > 0 ? Math.min(1, (performance.now() - t0) / ms) : 1;
-        const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; // ease in-out
+        const e = 1 - Math.pow(1 - t, 3); // ease out: quick start, gentle settle (the original eases the same way)
         order.forEach((u, i) => { const n = nodes.get(u); n.angle = from[i] + (to[i] - from[i]) * e; place(n); });
+        updateLinks();
         if (t >= 1 || state.stop) break;
         await frame();
       }
       order.forEach((u, i) => { const n = nodes.get(u); n.angle = to[i]; place(n); });
+      updateLinks();
       // Resize everyone to fit the new population size.
       for (const a of ring) { const n = nodes.get(a.uid); n.body.innerHTML = avatar(all[a.archetype], h); }
-      drawLinks();
       el.classList.remove("moving");
     },
   };
